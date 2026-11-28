@@ -1,0 +1,35 @@
+# Tags every new Home Assistant app version: the app's Dockerfile builds from
+# the tag vX.Y.Z, so bumping "version" in homeassistant/kinboard/config.yaml on
+# main is enough to publish an update. Tests run first; an existing tag is left alone.
+name: tag
+on:
+  push:
+    branches: [main]
+    paths:
+      - homeassistant/kinboard/config.yaml
+      - .github/workflows/tag.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - name: Tag the app version
+        run: |
+          V=$(sed -n 's/^version: *"\{0,1\}\([0-9][0-9A-Za-z.-]*\)"\{0,1\} *$/\1/p' homeassistant/kinboard/config.yaml)
+          if [ -z "$V" ]; then echo "no version in config.yaml"; exit 1; fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$V" >/dev/null; then
+            echo "v$V already exists"
+            exit 0
+          fi
+          git tag "v$V"
+          git push origin "v$V"
+          echo "tagged v$V"
