@@ -27,6 +27,21 @@ Example configuration with Home Assistant sources:
 
 When a menu is configured, the app publishes it as `sensor.kinboard_menu` (refreshed every 10 minutes): the state is today's meal, the attributes `today`, `tomorrow` and `week` hold each day by course. Use it in automations, dashboards or a chat bot, for example `{{ state_attr('sensor.kinboard_menu', 'tomorrow') }}`.
 
+## The Kindle in Home Assistant
+
+Every time the Kindle wakes up and asks for its image, the app publishes:
+
+- `sensor.kinboard_battery`: the Kindle battery in %, with the attribute `charging`;
+- `sensor.kinboard_last_update`: when the Kindle last checked in.
+
+The Kindle script already sends its battery level, so nothing changes on the Kindle. Use the two sensors to be warned when the battery is low or when the Kindle stops refreshing (remember that it does not refresh at night, between `NIGHT_START` and `NIGHT_END` in `config.sh`). For example, a template binary sensor for a Kindle that has been silent for over an hour during the day:
+
+```jinja
+{% set t = states('sensor.kinboard_last_update') %}
+{{ t not in ['unknown', 'unavailable'] and 7 <= now().hour < 23
+   and (now() - as_datetime(t)).total_seconds() > 3600 }}
+```
+
 ## Security
 
 - The token protects every request. Anyone on your network who knows it can read what the panel shows and tick off tasks and doses, nothing else.

@@ -8,6 +8,7 @@ import { isoDay } from './time.js';
 import { clientStrings } from './i18n.js';
 import { ICONS } from './icons.js';
 import { renderScreen } from './render.js';
+import { events } from './events.js';
 
 const json = (status, body) => ({ status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, body: JSON.stringify(body) });
 
@@ -30,11 +31,14 @@ export async function handle({ method = 'GET', path, query, form = {} }) {
       return json(200, { ok: true, ...data, ui: { strings: clientStrings(cfg.language), icons: ICONS } });
     }
     if (path === '/api/screen' && method === 'GET') {
-      const data = await getData(cfg);
-      const png = await renderScreen(data, cfg, {
+      const device = {
         battery: num(query.get('battery') ?? query.get('b')),
         charging: (query.get('charging') ?? query.get('c')) === '1',
-      });
+      };
+      // The Kindle checked in: report it before drawing, so a rendering error still counts as contact.
+      events.emit('screen', { ...device, at: Date.now() });
+      const data = await getData(cfg);
+      const png = await renderScreen(data, cfg, device);
       return { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'no-store' }, body: png };
     }
     if (path === '/api/task' && method === 'POST') {

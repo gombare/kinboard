@@ -93,3 +93,46 @@ if (supervisor) {
   setTimeout(publish, 5000);
   setInterval(publish, 10 * 60 * 1000);
 }
+
+// Publishes the Kindle itself: sensor.kinboard_battery (battery %, attribute
+// charging) and sensor.kinboard_last_update (when the Kindle last asked for its
+// image). They are updated at every check-in and re-sent every 10 minutes,
+// because Home Assistant forgets them on restart and the Kindle sleeps at night.
+// The last values are kept in /data so they survive an app restart too.
+if (supervisor) {
+  const { events } = await import('../src/events.js');
+  const STATE_FILE = process.env.KINBOARD_KINDLE_FILE || '/data/kindle.json';
+  const it = raw.language === 'it';
+  let kindle = null;
+  try { kindle = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); } catch { /* first run */ }
+  const post = (entity, body) => fetch(`http://supervisor/core/api/states/${entity}`, {
+    method: 'POST', signal: AbortSignal.timeout(10000),
+    headers: { authorization: `Bearer ${supervisor}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const publishKindle = async () => {
+    if (!kindle) return;
+    try {
+      const sent = [post('sensor.kinboard_last_update', {
+        state: new Date(kindle.at).toISOString(),
+        attributes: { friendly_name: it ? 'Kindle ultimo aggiornamento' : 'Kindle last update', device_class: 'timestamp', icon: 'mdi:book-clock' },
+      })];
+      if (Number.isFinite(kindle.battery)) sent.push(post('sensor.kinboard_battery', {
+        state: String(Math.round(kindle.battery)),
+        attributes: {
+          friendly_name: it ? 'Kindle batteria' : 'Kindle battery', unit_of_measurement: '%',
+          device_class: 'battery', state_class: 'measurement', charging: !!kindle.charging,
+        },
+      }));
+      for (const res of await Promise.all(sent)) if (!res.ok) console.error(`[kinboard] Kindle sensors: HTTP ${res.status}`);
+    } catch (err) { console.error('[kinboard] Kindle sensors:', String(err.message || err).slice(0, 200)); }
+  };
+  events.on('screen', ({ battery, charging, at }) => {
+    // Keep the last known level when a request comes without one (for example a manual test).
+    kindle = { battery: Number.isFinite(battery) ? battery : kindle?.battery, charging, at };
+    try { fs.writeFileSync(STATE_FILE, JSON.stringify(kindle)); } catch { /* /data missing outside the app */ }
+    publishKindle();
+  });
+  setTimeout(publishKindle, 6000);
+  setInterval(publishKindle, 10 * 60 * 1000);
+}
